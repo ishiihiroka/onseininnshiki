@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>音声認識</title>
   <style>
     * {
@@ -64,6 +64,8 @@
       user-select: none;
       -webkit-user-select: none;
       touch-action: none;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
     }
 
     #micBtn .mic-icon {
@@ -194,27 +196,40 @@
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
+    // iOS Safari は HTTPS 必須
+    const isIOS = /iP(hone|od|ad)/.test(navigator.userAgent);
+    const isHTTPS = location.protocol === 'https:' || location.hostname === 'localhost' || location.protocol === 'file:';
+
     if (!SpeechRecognition) {
-      statusEl.textContent = 'このブラウザは音声認識に対応していません（Chrome/Edgeをご利用ください）';
+      statusEl.textContent = 'このブラウザは音声認識に対応していません（iOS Safari 14.5以降 / Chrome / Edge）';
+      statusEl.classList.add('active');
+      micBtn.disabled = true;
+    } else if (isIOS && !isHTTPS) {
+      statusEl.textContent = 'iOSではHTTPS接続が必要です';
       statusEl.classList.add('active');
       micBtn.disabled = true;
     }
 
-    const recognition = SpeechRecognition ? new SpeechRecognition() : null;
+    let isRecording = false;
+    let recognition = null;
 
-    if (recognition) {
-      recognition.lang = 'ja-JP';
-      recognition.continuous = false;
-      recognition.interimResults = true;
+    // iOS では毎回インスタンスを再生成する必要がある
+    function createRecognition() {
+      if (!SpeechRecognition) return null;
 
-      recognition.onstart = () => {
+      const r = new SpeechRecognition();
+      r.lang = 'ja-JP';
+      r.continuous = false;
+      r.interimResults = !isIOS; // iOS は interimResults が不安定なため無効
+
+      r.onstart = () => {
         isRecording = true;
         micBtn.classList.add('recording');
         statusEl.textContent = '認識中...';
         statusEl.classList.add('active');
       };
 
-      recognition.onresult = (event) => {
+      r.onresult = (event) => {
         let interim = '';
         let final = '';
 
@@ -233,35 +248,44 @@
         }
       };
 
-      recognition.onend = () => {
+      r.onend = () => {
         isRecording = false;
+        recognition = null; // 次回のために破棄
         micBtn.classList.remove('recording');
         interimEl.textContent = '';
         statusEl.textContent = '準備完了';
         statusEl.classList.remove('active');
       };
 
-      recognition.onerror = (event) => {
+      r.onerror = (event) => {
+        isRecording = false;
+        recognition = null;
+        micBtn.classList.remove('recording');
+        interimEl.textContent = '';
+        statusEl.classList.remove('active');
+
         if (event.error === 'not-allowed') {
           statusEl.textContent = 'マイクの使用が許可されていません';
           statusEl.classList.add('active');
         } else if (event.error === 'no-speech' || event.error === 'aborted') {
-          // 無視
+          statusEl.textContent = '準備完了';
         } else {
           statusEl.textContent = 'エラー: ' + event.error;
           statusEl.classList.add('active');
         }
       };
+
+      return r;
     }
 
-    let isRecording = false;
-
     function startRecording() {
-      if (!recognition || isRecording) return;
+      if (!SpeechRecognition || isRecording) return;
+      recognition = createRecognition();
       try {
         recognition.start();
       } catch (e) {
-        // すでに開始中の場合など
+        isRecording = false;
+        recognition = null;
       }
     }
 
