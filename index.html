@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>音声認識</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: #0f0f1a;
+      color: #e0e0e0;
+      font-family: 'Hiragino Sans', 'Yu Gothic', 'Meiryo', sans-serif;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+      padding: 40px 20px;
+      width: 100%;
+      max-width: 600px;
+    }
+
+    h1 {
+      font-size: 2rem;
+      font-weight: bold;
+      color: #ffffff;
+      letter-spacing: 0.05em;
+    }
+
+    .subtitle {
+      font-size: 0.95rem;
+      color: #888;
+      text-align: center;
+    }
+
+    #micBtn {
+      position: relative;
+      width: 140px;
+      height: 140px;
+      border-radius: 50%;
+      border: none;
+      background-color: #4a90d9;
+      color: white;
+      font-size: 0.9rem;
+      font-family: inherit;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: background-color 0.2s, transform 0.1s;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    #micBtn .mic-icon {
+      font-size: 2.5rem;
+      line-height: 1;
+    }
+
+    #micBtn .mic-label {
+      font-size: 0.8rem;
+      font-weight: bold;
+    }
+
+    #micBtn:hover {
+      background-color: #5aa0e9;
+    }
+
+    #micBtn:active {
+      transform: scale(0.97);
+    }
+
+    #micBtn.recording {
+      background-color: #e74c3c;
+    }
+
+    #micBtn.recording::before {
+      content: '';
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background-color: rgba(231, 76, 60, 0.4);
+      animation: pulse 1.2s ease-out infinite;
+    }
+
+    @keyframes pulse {
+      0% {
+        transform: scale(1);
+        opacity: 1;
+      }
+      100% {
+        transform: scale(1.7);
+        opacity: 0;
+      }
+    }
+
+    #status {
+      font-size: 0.9rem;
+      color: #aaa;
+      height: 1.4em;
+    }
+
+    #status.active {
+      color: #e74c3c;
+      font-weight: bold;
+    }
+
+    #transcriptBox {
+      width: 100%;
+      min-height: 120px;
+      background-color: #1a1a2e;
+      border: 1px solid #2a2a4a;
+      border-radius: 12px;
+      padding: 16px 20px;
+      font-size: 1.1rem;
+      line-height: 1.7;
+      word-break: break-all;
+    }
+
+    #interimText {
+      color: #888;
+      font-style: italic;
+    }
+
+    #finalText {
+      color: #ffffff;
+      font-weight: bold;
+    }
+
+    #clearBtn {
+      padding: 10px 32px;
+      border-radius: 8px;
+      border: 1px solid #3a3a5a;
+      background-color: transparent;
+      color: #aaa;
+      font-size: 0.9rem;
+      font-family: inherit;
+      cursor: pointer;
+      transition: background-color 0.2s, color 0.2s;
+    }
+
+    #clearBtn:hover {
+      background-color: #2a2a4a;
+      color: #e0e0e0;
+    }
+
+    .error-msg {
+      color: #e74c3c;
+      font-size: 0.85rem;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>音声認識</h1>
+    <p class="subtitle">ボタンを押している間、話してください</p>
+
+    <button id="micBtn" type="button">
+      <span class="mic-icon">🎤</span>
+      <span class="mic-label">押して話す</span>
+    </button>
+
+    <div id="status">準備完了</div>
+
+    <div id="transcriptBox">
+      <span id="interimText"></span><span id="finalText"></span>
+    </div>
+
+    <button id="clearBtn" type="button">クリア</button>
+  </div>
+
+  <script>
+    const micBtn = document.getElementById('micBtn');
+    const statusEl = document.getElementById('status');
+    const interimEl = document.getElementById('interimText');
+    const finalEl = document.getElementById('finalText');
+    const clearBtn = document.getElementById('clearBtn');
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      statusEl.textContent = 'このブラウザは音声認識に対応していません（Chrome/Edgeをご利用ください）';
+      statusEl.classList.add('active');
+      micBtn.disabled = true;
+    }
+
+    const recognition = SpeechRecognition ? new SpeechRecognition() : null;
+
+    if (recognition) {
+      recognition.lang = 'ja-JP';
+      recognition.continuous = false;
+      recognition.interimResults = true;
+
+      recognition.onstart = () => {
+        isRecording = true;
+        micBtn.classList.add('recording');
+        statusEl.textContent = '認識中...';
+        statusEl.classList.add('active');
+      };
+
+      recognition.onresult = (event) => {
+        let interim = '';
+        let final = '';
+
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const transcript = event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            final += transcript;
+          } else {
+            interim += transcript;
+          }
+        }
+
+        interimEl.textContent = interim;
+        if (final) {
+          finalEl.textContent += final;
+        }
+      };
+
+      recognition.onend = () => {
+        isRecording = false;
+        micBtn.classList.remove('recording');
+        interimEl.textContent = '';
+        statusEl.textContent = '準備完了';
+        statusEl.classList.remove('active');
+      };
+
+      recognition.onerror = (event) => {
+        if (event.error === 'not-allowed') {
+          statusEl.textContent = 'マイクの使用が許可されていません';
+          statusEl.classList.add('active');
+        } else if (event.error === 'no-speech' || event.error === 'aborted') {
+          // 無視
+        } else {
+          statusEl.textContent = 'エラー: ' + event.error;
+          statusEl.classList.add('active');
+        }
+      };
+    }
+
+    let isRecording = false;
+
+    function startRecording() {
+      if (!recognition || isRecording) return;
+      try {
+        recognition.start();
+      } catch (e) {
+        // すでに開始中の場合など
+      }
+    }
+
+    function stopRecording() {
+      if (!recognition || !isRecording) return;
+      recognition.stop();
+    }
+
+    // マウスイベント
+    micBtn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      startRecording();
+    });
+
+    micBtn.addEventListener('mouseup', () => {
+      stopRecording();
+    });
+
+    micBtn.addEventListener('mouseleave', () => {
+      stopRecording();
+    });
+
+    // タッチイベント
+    micBtn.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      startRecording();
+    });
+
+    micBtn.addEventListener('touchend', (e) => {
+      e.preventDefault();
+      stopRecording();
+    });
+
+    micBtn.addEventListener('touchcancel', () => {
+      stopRecording();
+    });
+
+    // 長押しメニュー抑制
+    micBtn.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+
+    // クリアボタン
+    clearBtn.addEventListener('click', () => {
+      interimEl.textContent = '';
+      finalEl.textContent = '';
+    });
+  </script>
+</body>
+</html>
